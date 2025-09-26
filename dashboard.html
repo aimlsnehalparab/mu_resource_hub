@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Student Dashboard</title>
+  <style>
+    body {
+      font-family: 'Segoe UI', sans-serif;
+      margin: 0;
+      padding: 0;
+      background-color: #f4f4f4;
+    }
+
+    nav {
+      background-color: #007bff;
+      padding: 1rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      color: white;
+    }
+
+    nav h2 {
+      margin: 0;
+    }
+
+    nav button {
+      background-color: #ffc107;
+      border: none;
+      padding: 0.5rem 1rem;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: bold;
+    }
+
+    nav button:hover {
+      background-color: #e0a800;
+    }
+
+    .content {
+      padding: 2rem;
+    }
+
+    #welcomeMsg {
+      font-size: 1.5rem;
+      margin-bottom: 1rem;
+      color: #333;
+    }
+
+    #userInfo {
+      font-size: 1rem;
+      margin-bottom: 1.5rem;
+      color: #555;
+    }
+
+    input[type="text"] {
+      padding: 8px;
+      width: 100%;
+      max-width: 300px;
+      margin-bottom: 1rem;
+      border: 1px solid #ccc;
+      border-radius: 6px;
+    }
+
+    table {
+      border-collapse: collapse;
+      width: 100%;
+      background-color: white;
+    }
+
+    table th, table td {
+      border: 1px solid #ccc;
+      padding: 10px;
+      text-align: left;
+    }
+
+    table th {
+      background-color: #f8f8f8;
+    }
+
+    ul {
+      list-style-type: none;
+      padding: 0;
+    }
+
+    li {
+      margin-bottom: 10px;
+      background-color: #fff;
+      padding: 10px;
+      border-radius: 5px;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    }
+
+    a.download-link {
+      color: #007bff;
+      text-decoration: none;
+      font-weight: bold;
+    }
+
+    a.download-link:hover {
+      text-decoration: underline;
+    }
+
+    @media (max-width: 600px) {
+      table, thead, tbody, th, td, tr {
+        display: block;
+      }
+
+      thead tr {
+        display: none;
+      }
+
+      tbody tr {
+        margin-bottom: 1rem;
+      }
+
+      td {
+        padding-left: 50%;
+        position: relative;
+      }
+
+      td::before {
+        position: absolute;
+        left: 10px;
+        width: 45%;
+        white-space: nowrap;
+        font-weight: bold;
+      }
+
+      td:nth-of-type(1)::before { content: "Name"; }
+      td:nth-of-type(2)::before { content: "Email"; }
+    }
+  </style>
+</head>
+<body>
+  <nav>
+    <h2>Student Dashboard</h2>
+    <button onclick="logout()">Logout</button>
+  </nav>
+
+  <div class="content">
+    <h1 id="welcomeMsg">Loading...</h1>
+    <div id="userInfo"></div>
+
+    <h2>All Students</h2>
+    <input type="text" id="searchInput" placeholder="Search students..." onkeyup="filterStudents()" />
+
+    <table id="studentsTable">
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Email</th>
+        </tr>
+      </thead>
+      <tbody>
+        <!-- Student rows will be injected here -->
+      </tbody>
+    </table>
+
+    <h2>My Uploads</h2>
+    <ul id="myUploadsList">
+      <li>Loading your uploads...</li>
+    </ul>
+  </div>
+
+  <script>
+    async function fetchDashboard() {
+      const token = localStorage.getItem('token');
+      if (!token) {
+        document.getElementById('welcomeMsg').innerText = 'Please login first.';
+        return;
+      }
+
+      try {
+        // 1. Fetch dashboard message
+        const res = await fetch('http://localhost:5000/api/protected/dashboard', {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+
+        if (!res.ok) {
+          if (res.status === 401 || res.status === 403) {
+            document.getElementById('welcomeMsg').innerText = 'Session expired. Redirecting...';
+            localStorage.removeItem('token');
+            setTimeout(() => window.location.href = 'index.html', 2000);
+            return;
+          }
+          throw new Error('Server error');
+        }
+
+        const data = await res.json();
+        document.getElementById('welcomeMsg').innerText = data.message || 'Dashboard loaded';
+
+        // 2. Fetch current user info
+        const userRes = await fetch('http://localhost:5000/api/protected/user-info', {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        const userData = await userRes.json();
+        const user = userData.user;
+        document.getElementById('userInfo').innerText = `Logged in as: ${user.name} (${user.email})`;
+
+        // 3. Fetch all students
+        fetchAllStudents();
+
+        // 4. Fetch current student's uploaded papers
+        fetchMyUploads();
+
+      } catch (err) {
+        console.error('Fetch error:', err);
+        document.getElementById('welcomeMsg').innerText = 'Network error. Please try again.';
+      }
+    }
+
+    async function fetchAllStudents() {
+      const token = localStorage.getItem('token');
+      try {
+        const res = await fetch('http://localhost:5000/api/students', {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+
+        if (res.ok) {
+          const students = await res.json();
+          const tableBody = document.querySelector('#studentsTable tbody');
+          tableBody.innerHTML = '';
+
+          students.forEach(student => {
+            const row = document.createElement('tr');
+            row.innerHTML = `
+              <td>${student.name}</td>
+              <td>${student.email}</td>
+            `;
+            tableBody.appendChild(row);
+          });
+        } else {
+          document.querySelector('#studentsTable').style.display = 'none';
+        }
+      } catch (err) {
+        console.error('Error fetching students:', err);
+        document.querySelector('#studentsTable').style.display = 'none';
+      }
+    }
+
+    async function fetchMyUploads() {
+      const token = localStorage.getItem('token');
+      try {
+        const res = await fetch('http://localhost:5000/api/papers/my-uploads', {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+
+        const uploadsList = document.getElementById('myUploadsList');
+        uploadsList.innerHTML = '';
+
+        if (res.ok) {
+          const papers = await res.json();
+          if (papers.length === 0) {
+            uploadsList.innerHTML = '<li>No uploads found.</li>';
+            return;
+          }
+
+          papers.forEach(paper => {
+            const li = document.createElement('li');
+            li.innerHTML = `
+              <strong>${paper.title}</strong> - ${paper.subject} (Sem ${paper.semester}, ${paper.year})<br/>
+              <a href="http://localhost:5000/${paper.filePath}" target="_blank" class="download-link">Download 
+                </a>
+            `;
+            uploadsList.appendChild(li);
+          });
+        } else {
+          uploadsList.innerHTML = '<li>Error fetching uploads</li>';
+        }
+      } catch (err) {
+        console.error('Upload fetch error:', err);
+        document.getElementById('myUploadsList').innerHTML = '<li>Failed to load uploads</li>';
+      }
+    }
+
+    function filterStudents() {
+      const input = document.getElementById('searchInput').value.toLowerCase();
+      const rows = document.querySelectorAll('#studentsTable tbody tr');
+      rows.forEach(row => {
+        const text = row.innerText.toLowerCase();
+        row.style.display = text.includes(input) ? '' : 'none';
+      });
+    }
+
+    function logout() {
+      localStorage.removeItem('token');
+      window.location.href = 'index.html';
+    }
+
+    fetchDashboard();
+  </script>
+</body>
+</html>
